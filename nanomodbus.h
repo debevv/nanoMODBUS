@@ -256,6 +256,7 @@ struct nmbs_t {
     struct {
         uint8_t buf[260];
         uint16_t buf_idx;
+        uint16_t buf_len; /* TCP only: number of bytes of the received ADU in buf */
 
         uint8_t unit_id;
         uint8_t fc;

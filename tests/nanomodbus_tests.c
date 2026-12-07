@@ -1509,6 +1509,16 @@ static void mem_flush_noop(nmbs_t* nmbs, void* arg) {
     UNUSED_PARAM(arg);
 }
 
+static int sec_write_single_reg_calls = 0;
+static nmbs_error sec_write_single_reg_cb(uint16_t address, uint16_t value, uint8_t unit_id, void* arg) {
+    UNUSED_PARAM(address);
+    UNUSED_PARAM(value);
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    sec_write_single_reg_calls++;
+    return NMBS_ERROR_NONE;
+}
+
 void test_security_regressions(void) {
     printf("Should reject malformed and malicious frames safely:\n");
     nesting++;
@@ -1540,6 +1550,59 @@ void test_security_regressions(void) {
         check(nmbs_server_create(&srv, 0, &pconf, &cbs));
         expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_TCP_MBAP);
         expect(srv.msg.buf_idx == 8);
+    }
+
+    // 2. TCP truncated request stale bytes (#137, Vivek Report 01)
+    should("reject truncated TCP request instead of parsing stale buffer bytes");
+    {
+        const uint8_t frames[] = {
+                0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x01, 0x06, 0x00, 0x00, 0x3E, 0x80,    // valid FC6
+                0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x01, 0x06                             // truncated FC6
+        };
+        struct mem_io_ctx io = {.rx = frames, .rx_len = sizeof(frames), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_TCP;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_callbacks cbs;
+        nmbs_callbacks_create(&cbs);
+        cbs.write_single_register = sec_write_single_reg_cb;
+        sec_write_single_reg_calls = 0;
+
+        nmbs_t srv;
+        check(nmbs_server_create(&srv, 0, &pconf, &cbs));
+        check(nmbs_server_poll(&srv));
+        expect(sec_write_single_reg_calls == 1);
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_TCP_MBAP);
+        expect(sec_write_single_reg_calls == 1);
+    }
+
+    // 3. FC 16 registers_bytes > 246 before recv() (#133 N1, Vivek Report 01)
+    should("reject FC 16 registers_bytes > 246 before recv");
+    {
+        uint8_t frame16[7 + 255] = {0};
+        frame16[0] = 0x01;    // unit 1
+        frame16[1] = 0x10;    // FC 16
+        frame16[6] = 255;     // registers_bytes = 255 > 246
+        struct mem_io_ctx io = {.rx = frame16, .rx_len = sizeof(frame16), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_RTU;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_callbacks cbs;
+        nmbs_callbacks_create(&cbs);
+        nmbs_t srv;
+        check(nmbs_server_create(&srv, 1, &pconf, &cbs));
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_REQUEST);
+        expect(io.rx_pos == 7);
     }
 
     nesting--;

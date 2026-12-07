@@ -146,8 +146,17 @@ static void put_regs(nmbs_t* nmbs, const uint16_t* data, uint16_t n) {
 
 static nmbs_error recv(nmbs_t* nmbs, uint16_t count) {
     if (nmbs->msg.complete) {
+        // TCP: the whole ADU was received together with the MBAP header.
+        // Do not let the caller parse more bytes than the peer actually sent
+        if ((uint32_t) nmbs->msg.buf_idx + count > nmbs->msg.buf_len)
+            return NMBS_ERROR_INVALID_TCP_MBAP;
+
         return NMBS_ERROR_NONE;
     }
+
+    // Never receive past the end of the message buffer, whatever the lengths found in the frame say
+    if ((uint32_t) nmbs->msg.buf_idx + count > sizeof(nmbs->msg.buf))
+        return NMBS_ERROR_INVALID_RESPONSE;
 
     const int32_t ret =
             nmbs->platform.read(nmbs->msg.buf + nmbs->msg.buf_idx, count, nmbs->byte_timeout_ms, nmbs->platform.arg);
@@ -196,6 +205,7 @@ static void msg_buf_reset(nmbs_t* nmbs) {
 
 static void msg_state_reset(nmbs_t* nmbs) {
     msg_buf_reset(nmbs);
+    nmbs->msg.buf_len = 0;
     nmbs->msg.unit_id = 0;
     nmbs->msg.fc = 0;
     nmbs->msg.transaction_id = 0;
@@ -300,6 +310,9 @@ static nmbs_error recv_msg_footer(nmbs_t* nmbs) {
     NMBS_DEBUG_PRINT("\n");
 
     if (nmbs->platform.transport == NMBS_TRANSPORT_RTU) {
+        if ((uint32_t) nmbs->msg.buf_idx + 2 > sizeof(nmbs->msg.buf))
+            return NMBS_ERROR_INVALID_RESPONSE;
+
         const uint16_t crc = nmbs->platform.crc_calc(nmbs->msg.buf, nmbs->msg.buf_idx, nmbs->platform.arg);
 
         const nmbs_error err = recv(nmbs, 2);
@@ -309,6 +322,9 @@ static nmbs_error recv_msg_footer(nmbs_t* nmbs) {
         const uint16_t recv_crc = get_2(nmbs);
         if (recv_crc != crc)
             return NMBS_ERROR_CRC;
+    }
+    else if (nmbs->msg.buf_idx > nmbs->msg.buf_len) {
+        return NMBS_ERROR_INVALID_TCP_MBAP;
     }
 
     return NMBS_ERROR_NONE;
@@ -379,6 +395,7 @@ static nmbs_error recv_msg_header(nmbs_t* nmbs, bool* first_byte_received) {
         if (protocol_id != 0)
             return NMBS_ERROR_INVALID_TCP_MBAP;
 
+        nmbs->msg.buf_len = (uint16_t) (nmbs->msg.buf_idx + (length - 2));
         nmbs->msg.complete = true;
     }
 
@@ -1254,18 +1271,21 @@ static nmbs_error handle_write_multiple_registers(nmbs_t* nmbs) {
 
     NMBS_DEBUG_PRINT("a %d\tq %d\tb %d\tregs ", address, quantity, registers_bytes);
 
+    if (registers_bytes > 246)
+        return NMBS_ERROR_INVALID_REQUEST;
+
     err = recv(nmbs, registers_bytes);
     if (err != NMBS_ERROR_NONE)
         return err;
-
-    if (registers_bytes > 246)
-        return NMBS_ERROR_INVALID_REQUEST;
 
     uint16_t registers[0x007B];
     for (uint_fast8_t i = 0; i < registers_bytes / 2; i++) {
         registers[i] = get_2(nmbs);
         NMBS_DEBUG_PRINT("%d ", registers[i]);
     }
+
+    if (registers_bytes % 2 != 0)
+        discard_1(nmbs);
 
     err = recv_msg_footer(nmbs);
     if (err != NMBS_ERROR_NONE)
@@ -2374,6 +2394,9 @@ nmbs_error nmbs_read_device_identification(nmbs_t* nmbs, uint8_t object_id, char
 
 
 nmbs_error nmbs_send_raw_pdu(nmbs_t* nmbs, uint8_t fc, const uint8_t* data, uint16_t data_len) {
+    if (data_len > 252)
+        return NMBS_ERROR_INVALID_ARGUMENT;
+
     msg_state_req(nmbs, fc);
     put_msg_header(nmbs, data_len);
 
