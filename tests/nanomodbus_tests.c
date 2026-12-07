@@ -1099,6 +1099,21 @@ void test_fc20(nmbs_transport transport) {
     check(nmbs_read_file_record(&CLIENT, 255, 9999, registers, 124));
     expect(registers[123] == 42);
 
+    should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE when multiple sub-requests exceed max PDU response size");
+    {
+        uint8_t pdu_data[1 + 14] = {14, 0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7C,
+                                    0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7C};
+        check(nmbs_send_raw_pdu(&CLIENT, 20, pdu_data, sizeof(pdu_data)));
+        expect(nmbs_receive_raw_pdu_response(&CLIENT, NULL, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+    }
+
+    should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE when request_size < 7");
+    {
+        uint8_t pdu_data[1] = {0};
+        check(nmbs_send_raw_pdu(&CLIENT, 20, pdu_data, sizeof(pdu_data)));
+        expect(nmbs_receive_raw_pdu_response(&CLIENT, NULL, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+    }
+
     if (transport == NMBS_TRANSPORT_RTU) {
         nmbs_set_destination_rtu_address(&CLIENT, NMBS_BROADCAST_ADDRESS);
 
@@ -1239,6 +1254,13 @@ void test_fc23(nmbs_transport transport) {
     check(nmbs_read_write_registers(&CLIENT, 4, 4, registers, 4, 4, registers_write));
     for (int i = 0; i < 4; i++) {
         expect(registers[i] == registers_write[i]);
+    }
+
+    should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE when write byte count is 0");
+    {
+        uint8_t pdu_data[9] = {0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
+        check(nmbs_send_raw_pdu(&CLIENT, 23, pdu_data, sizeof(pdu_data)));
+        expect(nmbs_receive_raw_pdu_response(&CLIENT, NULL, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
     }
 
     /* TODO:

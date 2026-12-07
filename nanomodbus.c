@@ -1364,10 +1364,10 @@ static nmbs_error handle_read_file_record(nmbs_t* nmbs) {
 #if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
     subreq[35];    // 245 / subreq_header_size
 #else
-    subreq[subreq_count];
+    subreq[subreq_count > 0 ? subreq_count : 1];
 #endif
 
-    uint8_t response_data_size = 0;
+    uint32_t response_data_size = 0;
 
     for (uint8_t i = 0; i < subreq_count; i++) {
         subreq[i].reference_type = get_1(nmbs);
@@ -1375,7 +1375,7 @@ static nmbs_error handle_read_file_record(nmbs_t* nmbs) {
         subreq[i].record_number = get_2(nmbs);
         subreq[i].record_length = get_2(nmbs);
 
-        response_data_size += 2 + (subreq[i].record_length * 2);
+        response_data_size += 2 + ((uint32_t) subreq[i].record_length * 2);
     }
 
     discard_n(nmbs, request_size % subreq_header_size);
@@ -1408,13 +1408,17 @@ static nmbs_error handle_read_file_record(nmbs_t* nmbs) {
                              subreq[i].record_length);
         }
 
-        put_res_header(nmbs, 1 + response_data_size);
-        put_1(nmbs, response_data_size);
+        // The whole response must fit in a single PDU (max 253 bytes = FC + length byte + 251 data bytes)
+        if (response_data_size > 251)
+            return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+
+        put_res_header(nmbs, (uint16_t) (1 + response_data_size));
+        put_1(nmbs, (uint8_t) response_data_size);
 
         if (nmbs->callbacks.read_file_record) {
             for (uint8_t i = 0; i < subreq_count; i++) {
-                uint16_t subreq_data_size = subreq[i].record_length * 2;
-                put_1(nmbs, subreq_data_size + 1);
+                uint16_t subreq_data_size = (uint16_t) (subreq[i].record_length * 2);
+                put_1(nmbs, (uint8_t) (subreq_data_size + 1));
                 put_1(nmbs, 0x06);    // add Reference Type const
                 uint16_t* subreq_data = (uint16_t*) get_n(nmbs, subreq_data_size);
 
@@ -1582,12 +1586,15 @@ static nmbs_error handle_read_write_registers(nmbs_t* nmbs) {
 #if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
     uint16_t registers[0x007B];
 #else
-    uint16_t registers[byte_count_write / 2];
+    uint16_t registers[byte_count_write >= 2 ? byte_count_write / 2 : 1];
 #endif
     for (uint_fast8_t i = 0; i < byte_count_write / 2; i++) {
         registers[i] = get_2(nmbs);
         NMBS_DEBUG_PRINT("%d ", registers[i]);
     }
+
+    if (byte_count_write % 2 != 0)
+        discard_1(nmbs);
 
     err = recv_msg_footer(nmbs);
     if (err != NMBS_ERROR_NONE)
