@@ -1467,9 +1467,89 @@ void for_transports(void (*test_fn)(nmbs_transport), const char* should_str) {
     }
 }
 
+struct mem_io_ctx {
+    const uint8_t* rx;
+    size_t rx_len;
+    size_t rx_pos;
+    uint8_t tx[512];
+    size_t tx_len;
+};
+
+static int32_t mem_read(uint8_t* buf, uint16_t count, int32_t byte_timeout_ms, void* arg) {
+    UNUSED_PARAM(byte_timeout_ms);
+    struct mem_io_ctx* ctx = (struct mem_io_ctx*) arg;
+    size_t avail = ctx->rx_len - ctx->rx_pos;
+    if (byte_timeout_ms == 0) {
+        size_t to_read = count < avail ? count : avail;
+        if (to_read > 0) {
+            memcpy(buf, ctx->rx + ctx->rx_pos, to_read);
+            ctx->rx_pos += to_read;
+        }
+        return (int32_t) to_read;
+    }
+    if (avail < count)
+        return (int32_t) avail;
+    memcpy(buf, ctx->rx + ctx->rx_pos, count);
+    ctx->rx_pos += count;
+    return count;
+}
+
+static int32_t mem_write(const uint8_t* buf, uint16_t count, int32_t byte_timeout_ms, void* arg) {
+    UNUSED_PARAM(byte_timeout_ms);
+    struct mem_io_ctx* ctx = (struct mem_io_ctx*) arg;
+    if (ctx->tx_len + count <= sizeof(ctx->tx)) {
+        memcpy(ctx->tx + ctx->tx_len, buf, count);
+        ctx->tx_len += count;
+    }
+    return count;
+}
+
+static void mem_flush_noop(nmbs_t* nmbs, void* arg) {
+    UNUSED_PARAM(nmbs);
+    UNUSED_PARAM(arg);
+}
+
+void test_security_regressions(void) {
+    printf("Should reject malformed and malicious frames safely:\n");
+    nesting++;
+
+    // 1. TCP MBAP length == 255 off-by-one OOB write (CVE-2026-54410, #118, PR #123/#139)
+    should("reject TCP MBAP length == 255 without overflowing msg.buf");
+    {
+        uint8_t frame[7 + 254] = {0};
+        frame[0] = 0x00;
+        frame[1] = 0x01;
+        frame[4] = 0x00;
+        frame[5] = 255;    // invalid: max legal MBAP length is 254
+        frame[6] = 0x01;
+        frame[7] = 0x03;
+        memset(frame + 8, 0xAA, 253);
+
+        struct mem_io_ctx io = {.rx = frame, .rx_len = sizeof(frame), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_TCP;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_callbacks cbs;
+        nmbs_callbacks_create(&cbs);
+        nmbs_t srv;
+        check(nmbs_server_create(&srv, 0, &pconf, &cbs));
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_TCP_MBAP);
+        expect(srv.msg.buf_idx == 8);
+    }
+
+    nesting--;
+}
+
 int main(int argc, char* argv[]) {
     UNUSED_PARAM(argc);
     UNUSED_PARAM(argv);
+
+    test_security_regressions();
 
     for_transports(test_server_create, "create a modbus server");
 
