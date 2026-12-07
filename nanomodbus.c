@@ -956,7 +956,7 @@ static nmbs_error handle_read_discrete(nmbs_t* nmbs,
         return err;
 
     if (!nmbs->msg.ignored) {
-        if (quantity < 1 || quantity > 2000)
+        if (quantity < 1 || quantity > NMBS_BITFIELD_MAX)
             return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
 
         if ((uint32_t) address + (uint32_t) quantity > ((uint32_t) 0xFFFF) + 1)
@@ -1214,18 +1214,15 @@ static nmbs_error handle_write_multiple_coils(nmbs_t* nmbs) {
 
     NMBS_DEBUG_PRINT("a %d\tq %d\tb %d\tcoils ", address, quantity, coils_bytes);
 
-    if (coils_bytes > 246)
+    if (coils_bytes > 247)
         return NMBS_ERROR_INVALID_REQUEST;
 
     err = recv(nmbs, coils_bytes);
     if (err != NMBS_ERROR_NONE)
         return err;
 
-    nmbs_bitfield coils = {0};
-    for (uint_fast8_t i = 0; i < coils_bytes; i++) {
-        coils[i] = get_1(nmbs);
-        NMBS_DEBUG_PRINT("%d ", coils[i]);
-    }
+    const uint16_t coils_buf_idx = nmbs->msg.buf_idx;
+    nmbs->msg.buf_idx += coils_bytes;
 
     err = recv_msg_footer(nmbs);
     if (err != NMBS_ERROR_NONE)
@@ -1244,7 +1241,17 @@ static nmbs_error handle_write_multiple_coils(nmbs_t* nmbs) {
         if ((quantity + 7) / 8 != coils_bytes)
             return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
 
+        if (coils_bytes > NMBS_BITFIELD_BYTES_MAX)
+            return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+
         if (nmbs->callbacks.write_multiple_coils) {
+            nmbs_bitfield coils = {0};
+            nmbs->msg.buf_idx = coils_buf_idx;
+            for (uint_fast8_t i = 0; i < coils_bytes; i++) {
+                coils[i] = get_1(nmbs);
+                NMBS_DEBUG_PRINT("%d ", coils[i]);
+            }
+
             err = nmbs->callbacks.write_multiple_coils(address, quantity, coils, nmbs->msg.unit_id,
                                                        nmbs->callbacks.arg);
             if (err != NMBS_ERROR_NONE) {

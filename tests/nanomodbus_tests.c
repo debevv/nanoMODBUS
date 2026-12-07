@@ -826,6 +826,19 @@ void test_fc15(nmbs_transport transport) {
     check(nmbs_send_raw_pdu(&CLIENT, fc, (uint8_t*) (uint16_t[]){htons(1), htons(2000), htons(0x0100)}, 6));
     expect(nmbs_receive_raw_pdu_response(&CLIENT, raw_res, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
 
+    should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE from server when calling with quantity > 0x07B0 and matching byte "
+           "count");
+    {
+        uint8_t pdu_data[5 + 247] = {0};
+        pdu_data[0] = 0x00;
+        pdu_data[1] = 0x01;    // address = 1
+        pdu_data[2] = 0x07;
+        pdu_data[3] = 0xB1;    // quantity = 0x07B1 (1969)
+        pdu_data[4] = 247;     // byte count = (1969 + 7) / 8 = 247
+        check(nmbs_send_raw_pdu(&CLIENT, fc, pdu_data, sizeof(pdu_data)));
+        expect(nmbs_receive_raw_pdu_response(&CLIENT, raw_res, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+    }
+
     should("return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS from server when calling with address + quantity > 0xFFFF + 1");
     check(nmbs_send_raw_pdu(&CLIENT, fc, (uint8_t*) (uint16_t[]){htons(0xFFFF), htons(2), htons(0x0100)}, 6));
     expect(nmbs_receive_raw_pdu_response(&CLIENT, raw_res, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
@@ -1616,8 +1629,8 @@ void test_security_regressions(void) {
         expect(sec_write_single_reg_calls == 1);
     }
 
-    // 3. FC 16 registers_bytes > 246 before recv() (#133 N1, Vivek Report 01)
-    should("reject FC 16 registers_bytes > 246 before recv");
+    // 3. FC 16 registers_bytes > 246 before recv() (#133 N1, Vivek Report 01) and FC 15 coils_bytes > 247
+    should("reject FC 16 registers_bytes > 246 and FC 15 coils_bytes > 247 before recv");
     {
         uint8_t frame16[7 + 255] = {0};
         frame16[0] = 0x01;    // unit 1
@@ -1636,6 +1649,16 @@ void test_security_regressions(void) {
         nmbs_callbacks_create(&cbs);
         nmbs_t srv;
         check(nmbs_server_create(&srv, 1, &pconf, &cbs));
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_REQUEST);
+        expect(io.rx_pos == 7);
+
+        uint8_t frame15[7 + 255] = {0};
+        frame15[0] = 0x01;
+        frame15[1] = 0x0F;    // FC 15
+        frame15[6] = 255;     // coils_bytes = 255 > 247
+        io.rx = frame15;
+        io.rx_len = sizeof(frame15);
+        io.rx_pos = 0;
         expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_REQUEST);
         expect(io.rx_pos == 7);
     }
