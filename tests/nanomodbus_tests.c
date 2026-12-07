@@ -1695,6 +1695,110 @@ void test_security_regressions(void) {
         expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_RESPONSE);
     }
 
+    // 6. FC 43/14 RTU ignored-server msg.buf overflow (#135 Finding 2, Vivek Report 01)
+    should("reject oversized FC 43/14 response on RTU server ignored path without overflowing msg.buf");
+    {
+        uint8_t wire[320] = {0};
+        size_t pos = 0;
+        // Valid FC 43 request for unit 2
+        uint8_t req[7] = {0x02, 0x2B, 0x0E, 0x01, 0x00, 0x00, 0x00};
+        append_rtu_crc(req, 5);
+        memcpy(wire + pos, req, 7);
+        pos += 7;
+        // Oversized FC 43 response: 3 objects, first 244 bytes, second 6 bytes -> crosses buf[260]
+        uint8_t res_hdr[8] = {0x02, 0x2B, 0x0E, 0x01, 0x01, 0x00, 0x00, 0x03};
+        memcpy(wire + pos, res_hdr, 8);
+        pos += 8;
+        wire[pos++] = 0x00;
+        wire[pos++] = 244;
+        memset(wire + pos, 0x41, 244);
+        pos += 244;
+        wire[pos++] = 0x01;
+        wire[pos++] = 6;
+        memset(wire + pos, 0x42, 6);
+        pos += 6;
+
+        struct mem_io_ctx io = {.rx = wire, .rx_len = pos, .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_RTU;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_callbacks cbs;
+        nmbs_callbacks_create(&cbs);
+        nmbs_t srv;
+        check(nmbs_server_create(&srv, 1, &pconf, &cbs));
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_RESPONSE);
+    }
+
+    // 7. FC 43/14 client object_id >= order_length (CVE-2026-71256) and object_length >= buffers_length (CVE-2026-71255)
+    should("reject out-of-range object_id and safely truncate long strings in Read Device Identification");
+    {
+        // Bad object_id = 0xFF for basic read
+        const uint8_t bad_id_resp[] = {
+                0x00, 0x01, 0x00, 0x00, 0x00, 0x0B, 0x00,
+                0x2B, 0x0E, 0x01, 0x01, 0x00, 0x00, 0x01,
+                0xFF, 0x01, 0x41
+        };
+        struct mem_io_ctx io = {.rx = bad_id_resp, .rx_len = sizeof(bad_id_resp), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_TCP;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_t cli;
+        check(nmbs_client_create(&cli, &pconf));
+        char b0[8], b1[8], b2[8];
+        expect(nmbs_read_device_identification_basic(&cli, b0, b1, b2, sizeof(b0)) == NMBS_ERROR_INVALID_RESPONSE);
+
+        // Long string (20 bytes) into 8-byte buffer
+        uint8_t long_str_resp[7 + 7 + 2 + 20] = {
+                0x00, 0x02, 0x00, 0x00, 0x00, 30, 0x00,
+                0x2B, 0x0E, 0x04, 0x81, 0x00, 0x00, 0x01,
+                0x00, 20
+        };
+        memset(long_str_resp + 16, 'A', 20);
+        io.rx = long_str_resp;
+        io.rx_len = sizeof(long_str_resp);
+        io.rx_pos = 0;
+        check(nmbs_read_device_identification(&cli, 0x00, b0, sizeof(b0)));
+        expect(strcmp(b0, "AAAAAAA") == 0);
+    }
+
+    // 8. FC 43/14 extended read ids[] OOB write when arrays full and more_follows = 0xFF (#135 Finding 3, Vivek Report 02)
+    should("stop extended Read Device Identification with NMBS_ERROR_INVALID_ARGUMENT when ids[] is full");
+    {
+        uint8_t resp1[7 + 7 + 3 * 2] = {
+                0x00, 0x01, 0x00, 0x00, 0x00, 14, 0x00,
+                0x2B, 0x0E, 0x03, 0x01, 0xFF, 0x90, 0x02,    // 2 objects, more_follows=0xFF, next=0x90
+                0x80, 0x01, 'A',
+                0x81, 0x01, 'B'
+        };
+        struct mem_io_ctx io = {.rx = resp1, .rx_len = sizeof(resp1), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_TCP;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_t cli;
+        check(nmbs_client_create(&cli, &pconf));
+        uint8_t ids[2] = {0};
+        char s0[8], s1[8];
+        char* bufs[2] = {s0, s1};
+        uint8_t count_out = 0;
+        expect(nmbs_read_device_identification_extended(&cli, 0x80, ids, bufs, 2, 8, &count_out) ==
+               NMBS_ERROR_INVALID_ARGUMENT);
+    }
+
     nesting--;
 }
 

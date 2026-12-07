@@ -842,8 +842,9 @@ nmbs_error recv_write_file_record_res(nmbs_t* nmbs, uint16_t file_number, uint16
 }
 
 nmbs_error recv_read_device_identification_res(nmbs_t* nmbs, uint8_t buffers_count, char** buffers_out,
-                                               uint8_t buffers_length, const uint8_t* order, uint8_t* ids_out,
-                                               uint8_t* next_object_id_out, uint8_t* objects_count_out) {
+                                               uint8_t buffers_length, const uint8_t* order, uint8_t order_length,
+                                               uint8_t* ids_out, uint8_t* next_object_id_out,
+                                               uint8_t* objects_count_out) {
     nmbs_error err = recv_res_header(nmbs);
     if (err != NMBS_ERROR_NONE)
         return err;
@@ -876,6 +877,7 @@ nmbs_error recv_read_device_identification_res(nmbs_t* nmbs, uint8_t buffers_cou
 
     if (buffers_count == 0) {
         buffers_out = NULL;
+        ids_out = NULL;
     }
     else if (objects_count > buffers_count)
         return NMBS_ERROR_INVALID_ARGUMENT;
@@ -886,18 +888,23 @@ nmbs_error recv_read_device_identification_res(nmbs_t* nmbs, uint8_t buffers_cou
     if (next_object_id_out)
         *next_object_id_out = next_object_id;
 
-    uint8_t res_size_left = 253 - 7;
+    int16_t res_size_left = 253 - 7;
     for (uint_fast8_t i = 0; i < objects_count; i++) {
+        if (res_size_left < 2)
+            return NMBS_ERROR_INVALID_RESPONSE;
+
         err = recv(nmbs, 2);
         if (err != NMBS_ERROR_NONE)
             return err;
 
         const uint8_t object_id = get_1(nmbs);
         const uint8_t object_length = get_1(nmbs);
-        res_size_left -= 2;
+        res_size_left = (int16_t) (res_size_left - 2);
 
         if (object_length > res_size_left)
             return NMBS_ERROR_INVALID_RESPONSE;
+
+        res_size_left = (int16_t) (res_size_left - object_length);
 
         err = recv(nmbs, object_length);
         if (err != NMBS_ERROR_NONE)
@@ -908,16 +915,22 @@ nmbs_error recv_read_device_identification_res(nmbs_t* nmbs, uint8_t buffers_cou
         if (ids_out)
             ids_out[i] = object_id;
 
-        uint8_t buf_index = i;
-        if (order)
+        uint8_t buf_index = (uint8_t) i;
+        if (order) {
+            if (object_id >= order_length)
+                return NMBS_ERROR_INVALID_RESPONSE;
             buf_index = order[object_id];
+        }
         if (buffers_out) {
-#ifndef _WIN32
-            strncpy(buffers_out[buf_index], str, buffers_length);
-#else
-            strncpy_s(buffers_out[buf_index], buffers_length, str, object_length);
-#endif
-            buffers_out[buf_index][object_length] = 0;
+            if (buf_index >= buffers_count)
+                return NMBS_ERROR_INVALID_RESPONSE;
+
+            if (buffers_out[buf_index] && buffers_length > 0) {
+                const uint8_t copy_length =
+                        object_length < buffers_length ? object_length : (uint8_t) (buffers_length - 1);
+                memcpy(buffers_out[buf_index], str, copy_length);
+                buffers_out[buf_index][copy_length] = 0;
+            }
         }
     }
 
@@ -1837,7 +1850,7 @@ static nmbs_error handle_read_device_identification(nmbs_t* nmbs) {
         }
     }
     else {
-        return recv_read_device_identification_res(nmbs, 0, NULL, 0, NULL, NULL, NULL, NULL);
+        return recv_read_device_identification_res(nmbs, 0, NULL, 0, NULL, 0, NULL, NULL, NULL);
     }
 
     return NMBS_ERROR_NONE;
@@ -2304,7 +2317,7 @@ nmbs_error nmbs_read_device_identification_basic(nmbs_t* nmbs, char* vendor_name
             return err;
 
         uint8_t objects_received = 0;
-        err = recv_read_device_identification_res(nmbs, 3, buffers, buffers_length, order, NULL, &next_object_id,
+        err = recv_read_device_identification_res(nmbs, 3, buffers, buffers_length, order, 3, NULL, &next_object_id,
                                                   &objects_received);
         if (err != NMBS_ERROR_NONE)
             return err;
@@ -2340,7 +2353,7 @@ nmbs_error nmbs_read_device_identification_regular(nmbs_t* nmbs, char* vendor_ur
             return err;
 
         uint8_t objects_received = 0;
-        err = recv_read_device_identification_res(nmbs, 4, buffers, buffers_length, order, NULL, &next_object_id,
+        err = recv_read_device_identification_res(nmbs, 4, buffers, buffers_length, order, 7, NULL, &next_object_id,
                                                   &objects_received);
         if (err != NMBS_ERROR_NONE)
             return err;
@@ -2367,6 +2380,9 @@ nmbs_error nmbs_read_device_identification_extended(nmbs_t* nmbs, uint8_t object
     uint8_t next_object_id = object_id_start;
 
     while (next_object_id != 0x7F) {
+        if (total_received >= ids_length)
+            return NMBS_ERROR_INVALID_ARGUMENT;
+
         msg_state_req(nmbs, 43);
         put_req_header(nmbs, 3);
         put_1(nmbs, 0x0E);
@@ -2378,13 +2394,15 @@ nmbs_error nmbs_read_device_identification_extended(nmbs_t* nmbs, uint8_t object
             return err;
 
         uint8_t objects_received = 0;
-        err = recv_read_device_identification_res(nmbs, ids_length - total_received, &buffers[total_received],
-                                                  buffer_length, NULL, &ids[total_received], &next_object_id,
-                                                  &objects_received);
+        err = recv_read_device_identification_res(nmbs, (uint8_t) (ids_length - total_received),
+                                                  &buffers[total_received], buffer_length, NULL, 0,
+                                                  &ids[total_received], &next_object_id, &objects_received);
         if (err != NMBS_ERROR_NONE)
             return err;
 
         total_received += objects_received;
+        if (objects_received == 0 && next_object_id != 0x7F)
+            return NMBS_ERROR_INVALID_RESPONSE;
     }
 
     *objects_count_out = total_received;
@@ -2408,7 +2426,7 @@ nmbs_error nmbs_read_device_identification(nmbs_t* nmbs, uint8_t object_id, char
         return err;
 
     char* buf[1] = {buffer};
-    return recv_read_device_identification_res(nmbs, 1, buf, buffer_length, NULL, NULL, NULL, NULL);
+    return recv_read_device_identification_res(nmbs, 1, buf, buffer_length, NULL, 0, NULL, NULL, NULL);
 }
 
 
