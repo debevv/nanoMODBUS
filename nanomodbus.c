@@ -104,6 +104,17 @@ static uint8_t* get_n(nmbs_t* nmbs, uint16_t n) {
 }
 
 
+static void swap_regs(uint16_t* data, uint16_t n) {
+    // Swap bytes in place to avoid unaligned 16-bit access, which hardfaults on e.g. Cortex-M0/M0+
+    uint8_t* bytes = (uint8_t*) data;
+    for (uint16_t i = 0; i < n; i++) {
+        uint8_t tmp = bytes[2 * i];
+        bytes[2 * i] = bytes[2 * i + 1];
+        bytes[2 * i + 1] = tmp;
+    }
+}
+
+
 #ifndef NMBS_SERVER_DISABLED
 #ifndef NMBS_SERVER_READ_DEVICE_IDENTIFICATION_DISABLED
 static void put_n(nmbs_t* nmbs, const uint8_t* data, uint8_t size) {
@@ -116,10 +127,8 @@ static void put_n(nmbs_t* nmbs, const uint8_t* data, uint8_t size) {
 #ifndef NMBS_SERVER_WRITE_FILE_RECORD_DISABLED
 static uint16_t* get_regs(nmbs_t* nmbs, uint16_t n) {
     uint16_t* msg_buf_ptr = (uint16_t*) (nmbs->msg.buf + nmbs->msg.buf_idx);
-    nmbs->msg.buf_idx += n * 2;
-    while (n--) {
-        msg_buf_ptr[n] = (msg_buf_ptr[n] << 8) | ((msg_buf_ptr[n] >> 8) & 0xFF);
-    }
+    nmbs->msg.buf_idx += (uint16_t) (n * 2);
+    swap_regs(msg_buf_ptr, n);
     return msg_buf_ptr;
 }
 #endif
@@ -128,20 +137,11 @@ static uint16_t* get_regs(nmbs_t* nmbs, uint16_t n) {
 
 #ifndef NMBS_CLIENT_DISABLED
 static void put_regs(nmbs_t* nmbs, const uint16_t* data, uint16_t n) {
-    uint16_t* msg_buf_ptr = (uint16_t*) (nmbs->msg.buf + nmbs->msg.buf_idx);
-    nmbs->msg.buf_idx += n * 2;
-    while (n--) {
-        msg_buf_ptr[n] = (data[n] << 8) | ((data[n] >> 8) & 0xFF);
+    for (uint16_t i = 0; i < n; i++) {
+        put_2(nmbs, data[i]);
     }
 }
 #endif
-
-
-static void swap_regs(uint16_t* data, uint16_t n) {
-    while (n--) {
-        data[n] = (data[n] << 8) | ((data[n] >> 8) & 0xFF);
-    }
-}
 
 
 static nmbs_error recv(nmbs_t* nmbs, uint16_t count) {
