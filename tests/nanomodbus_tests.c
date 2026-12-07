@@ -1548,6 +1548,12 @@ static nmbs_error sec_write_single_reg_cb(uint16_t address, uint16_t value, uint
     return NMBS_ERROR_NONE;
 }
 
+static void append_rtu_crc(uint8_t* frame, size_t len_without_crc) {
+    uint16_t crc = nmbs_crc_calc(frame, (uint32_t) len_without_crc, NULL);
+    frame[len_without_crc] = (uint8_t) (crc >> 8);
+    frame[len_without_crc + 1] = (uint8_t) (crc & 0xFF);
+}
+
 void test_security_regressions(void) {
     printf("Should reject malformed and malicious frames safely:\n");
     nesting++;
@@ -1632,6 +1638,61 @@ void test_security_regressions(void) {
         check(nmbs_server_create(&srv, 1, &pconf, &cbs));
         expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_REQUEST);
         expect(io.rx_pos == 7);
+    }
+
+    // 4. FC 20 client odd-length response 1-byte OOB write (Vivek Report 03)
+    should("reject odd-length FC 20 Read File Record response without overflowing caller buffer");
+    {
+        const uint8_t tcp_resp[] = {
+                0x00, 0x01, 0x00, 0x00, 0x00, 0x0E, 0x00,
+                0x14, 0x0B, 0x0A, 0x06,    // resp_size=11, subreq_size=10 (9 data bytes), ref=6
+                0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x99
+        };
+        struct mem_io_ctx io = {.rx = tcp_resp, .rx_len = sizeof(tcp_resp), .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_TCP;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_t cli;
+        check(nmbs_client_create(&cli, &pconf));
+        uint16_t file_regs[4] = {0};
+        expect(nmbs_read_file_record(&cli, 1, 0, file_regs, 4) == NMBS_ERROR_INVALID_RESPONSE);
+    }
+
+    // 5. FC 21 RTU ignored-server huge subreq_record_length (#135 Finding 1, Vivek Report 01/03)
+    should("reject FC 21 response with subreq_record_length exceeding response_size on RTU server ignored path");
+    {
+        uint8_t wire[64] = {0};
+        size_t pos = 0;
+        // Valid FC 21 request for unit 2 (ignored by server 1)
+        uint8_t req[12] = {0x02, 0x15, 0x07, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        append_rtu_crc(req, 10);
+        memcpy(wire + pos, req, 12);
+        pos += 12;
+        // Malicious FC 21 response from unit 2: response_size=7, record_length=224 (448 bytes!)
+        uint8_t res[12] = {0x02, 0x15, 0x07, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00, 0xE0, 0x00, 0x00};
+        append_rtu_crc(res, 10);
+        memcpy(wire + pos, res, 12);
+        pos += 12;
+
+        struct mem_io_ctx io = {.rx = wire, .rx_len = pos, .rx_pos = 0, .tx_len = 0};
+        nmbs_platform_conf pconf;
+        nmbs_platform_conf_create(&pconf);
+        pconf.transport = NMBS_TRANSPORT_RTU;
+        pconf.read = mem_read;
+        pconf.write = mem_write;
+        pconf.flush = mem_flush_noop;
+        pconf.arg = &io;
+
+        nmbs_callbacks cbs;
+        nmbs_callbacks_create(&cbs);
+        nmbs_t srv;
+        check(nmbs_server_create(&srv, 1, &pconf, &cbs));
+        expect(nmbs_server_poll(&srv) == NMBS_ERROR_INVALID_RESPONSE);
     }
 
     nesting--;
