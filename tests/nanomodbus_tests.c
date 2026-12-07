@@ -1204,6 +1204,13 @@ void test_fc21(nmbs_transport transport) {
     registers[121] = 42;
     check(nmbs_write_file_record(&CLIENT, 255, 9999, registers, 122));
 
+    should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE when sub-request record_length exceeds request_size");
+    {
+        uint8_t pdu_data[1 + 9] = {9, 0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7A, 0x00, 0x00};
+        check(nmbs_send_raw_pdu(&CLIENT, 21, pdu_data, sizeof(pdu_data)));
+        expect(nmbs_receive_raw_pdu_response(&CLIENT, NULL, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+    }
+
     if (transport == NMBS_TRANSPORT_RTU) {
         nmbs_set_destination_rtu_address(&CLIENT, NMBS_BROADCAST_ADDRESS);
 

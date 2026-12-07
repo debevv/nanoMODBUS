@@ -1488,7 +1488,6 @@ static nmbs_error handle_write_file_record(nmbs_t* nmbs) {
             const uint16_t subreq_file_number_c = get_2(nmbs);
             const uint16_t subreq_record_number_c = get_2(nmbs);
             const uint16_t subreq_record_length_c = get_2(nmbs);
-            discard_n(nmbs, subreq_record_length_c * 2);
 
             if (subreq_reference_type != 0x06)
                 return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
@@ -1502,9 +1501,15 @@ static nmbs_error handle_write_file_record(nmbs_t* nmbs) {
             if (subreq_record_length_c > 122)
                 return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
 
+            const uint16_t subreq_total_size = (uint16_t) (subreq_header_size + (subreq_record_length_c * 2));
+            if (subreq_total_size > size)
+                return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);
+
+            discard_n(nmbs, (uint16_t) (subreq_record_length_c * 2));
+
             NMBS_DEBUG_PRINT("a %d\tr %d\tl %d\t fwrite ", subreq_file_number_c, subreq_record_number_c,
                              subreq_record_length_c);
-            size -= (subreq_header_size + (subreq_record_length_c * 2));
+            size -= subreq_total_size;
         } while (size >= subreq_header_size);
 
         if (size)
