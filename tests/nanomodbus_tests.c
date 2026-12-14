@@ -1825,6 +1825,34 @@ void test_security_regressions(void) {
     nesting--;
 }
 
+static void test_rtu_response_unit_id(void) {
+    uint8_t response[7] = {TEST_SERVER_ADDR, 3, 2, 0x12, 0x34};
+    append_rtu_crc(response, sizeof(response) - 2);
+    struct mem_io_ctx io = {.rx = response, .rx_len = sizeof(response)};
+    nmbs_platform_conf pconf;
+    nmbs_platform_conf_create(&pconf);
+    pconf.transport = NMBS_TRANSPORT_RTU;
+    pconf.read = mem_read;
+    pconf.write = mem_write;
+    pconf.flush = mem_flush_noop;
+    pconf.arg = &io;
+
+    nmbs_t cli;
+    check(nmbs_client_create(&cli, &pconf));
+    nmbs_set_destination_rtu_address(&cli, TEST_SERVER_ADDR);
+
+    should("accept an FC 03 response from the requested RTU unit");
+    uint16_t reg = 0;
+    check(nmbs_read_holding_registers(&cli, 0, 1, &reg));
+    expect(reg == 0x1234);
+
+    should("return NMBS_ERROR_INVALID_UNIT_ID for an FC 03 response from another RTU unit");
+    response[0] = TEST_SERVER_ADDR + 1;
+    append_rtu_crc(response, sizeof(response) - 2);
+    io.rx_pos = 0;
+    expect(nmbs_read_holding_registers(&cli, 0, 1, &reg) == NMBS_ERROR_INVALID_UNIT_ID);
+}
+
 int main(int argc, char* argv[]) {
     UNUSED_PARAM(argc);
     UNUSED_PARAM(argv);
@@ -1840,6 +1868,8 @@ int main(int argc, char* argv[]) {
     for_transports(test_fc2, "send and receive FC 02 (0x02) Read Discrete Inputs");
 
     for_transports(test_fc3, "send and receive FC 03 (0x03) Read Holding Registers");
+
+    test_rtu_response_unit_id();
 
     for_transports(test_fc4, "send and receive FC 04 (0x04) Read Input Registers");
 
