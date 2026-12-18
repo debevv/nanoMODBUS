@@ -122,16 +122,6 @@ static void put_n(nmbs_t* nmbs, const uint8_t* data, uint8_t size) {
     nmbs->msg.buf_idx += size;
 }
 #endif
-
-
-#ifndef NMBS_SERVER_WRITE_FILE_RECORD_DISABLED
-static uint16_t* get_regs(nmbs_t* nmbs, uint16_t n) {
-    uint16_t* msg_buf_ptr = (uint16_t*) (nmbs->msg.buf + nmbs->msg.buf_idx);
-    nmbs->msg.buf_idx += (uint16_t) (n * 2);
-    swap_regs(msg_buf_ptr, n);
-    return msg_buf_ptr;
-}
-#endif
 #endif
 
 
@@ -1447,7 +1437,13 @@ static nmbs_error handle_read_file_record(nmbs_t* nmbs) {
                 uint16_t subreq_data_size = (uint16_t) (subreq[i].record_length * 2);
                 put_1(nmbs, (uint8_t) (subreq_data_size + 1));
                 put_1(nmbs, 0x06);    // add Reference Type const
-                uint16_t* subreq_data = (uint16_t*) get_n(nmbs, subreq_data_size);
+
+#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
+                uint16_t subreq_data[124];
+#else
+                uint16_t subreq_data[subreq[i].record_length > 0 ? subreq[i].record_length : 1];
+#endif
+                memset(subreq_data, 0, subreq_data_size);
 
                 err = nmbs->callbacks.read_file_record(subreq[i].file_number, subreq[i].record_number, subreq_data,
                                                        subreq[i].record_length, nmbs->msg.unit_id, nmbs->callbacks.arg);
@@ -1458,7 +1454,9 @@ static nmbs_error handle_read_file_record(nmbs_t* nmbs) {
                     return send_exception_msg(nmbs, NMBS_EXCEPTION_SERVER_DEVICE_FAILURE);
                 }
 
-                swap_regs(subreq_data, subreq[i].record_length);
+                for (uint_fast16_t j = 0; j < subreq[i].record_length; j++) {
+                    put_2(nmbs, subreq_data[j]);
+                }
             }
         }
         else {
@@ -1552,7 +1550,14 @@ static nmbs_error handle_write_file_record(nmbs_t* nmbs) {
             const uint16_t subreq_file_number = get_2(nmbs);
             const uint16_t subreq_record_number = get_2(nmbs);
             const uint16_t subreq_record_length = get_2(nmbs);
-            uint16_t* subreq_data = get_regs(nmbs, subreq_record_length);
+#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
+            uint16_t subreq_data[122];
+#else
+            uint16_t subreq_data[subreq_record_length > 0 ? subreq_record_length : 1];
+#endif
+            for (uint_fast16_t i = 0; i < subreq_record_length; i++) {
+                subreq_data[i] = get_2(nmbs);
+            }
 
             if (nmbs->callbacks.write_file_record) {
                 err = nmbs->callbacks.write_file_record(subreq_file_number, subreq_record_number, subreq_data,
@@ -1563,8 +1568,6 @@ static nmbs_error handle_write_file_record(nmbs_t* nmbs) {
 
                     return send_exception_msg(nmbs, NMBS_EXCEPTION_SERVER_DEVICE_FAILURE);
                 }
-
-                swap_regs(subreq_data, subreq_record_length);    // restore swapping
             }
             else {
                 return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_FUNCTION);
