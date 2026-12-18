@@ -1,7 +1,6 @@
 # nanoMODBUS - A compact MODBUS RTU/TCP C library for embedded/microcontrollers
 
-**If you found this library useful, buy me a coffee on**
-[<img src='https://storage.ko-fi.com/cdn/brandasset/logo_white_stroke.png' width='80'>](https://ko-fi.com/B0B2LK779)
+[![GitHub Sponsors](https://img.shields.io/github/sponsors/debevv?label=Sponsor&logo=github)](https://github.com/sponsors/debevv)
 
 nanoMODBUS is a small C library that implements the Modbus protocol. It is especially useful in
 embedded and resource-constrained systems like microcontrollers.  
@@ -202,3 +201,12 @@ examples.
     - `NMBS_BITFIELD_MAX` to set the size of the `nmbs_bitfield` type, used to store coil values (
       default is `2000`)
 - Debug prints about received and sent messages can be enabled by defining `NMBS_DEBUG`
+
+## Support & Commercial Use
+
+`nanoMODBUS` is free and open-source under the MIT license, and it's built to stay compact, dependency-free, and production-ready.
+
+If `nanoMODBUS` saved you or your team days of protocol implementation on a commercial product, consider supporting its maintenance:
+
+* **One-time or monthly sponsorship:** [Sponsor on GitHub](https://github.com/sponsors/debevv) (supports GitHub Organization billing and receipts) or tip via [Ko-fi](https://ko-fi.com/debevv).
+* **Invoiced sponsorship & consulting:** Need a direct commercial invoice, help integrating `nanoMODBUS` into a specific RTOS/MCU stack, custom function codes, or priority support? Reach out at the email on my GitHub profile with a brief description of your setup.
