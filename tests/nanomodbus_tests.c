@@ -1666,11 +1666,9 @@ void test_security_regressions(void) {
     // 4. FC 20 client odd-length response 1-byte OOB write (Vivek Report 03)
     should("reject odd-length FC 20 Read File Record response without overflowing caller buffer");
     {
-        const uint8_t tcp_resp[] = {
-                0x00, 0x01, 0x00, 0x00, 0x00, 0x0E, 0x00,
-                0x14, 0x0B, 0x0A, 0x06,    // resp_size=11, subreq_size=10 (9 data bytes), ref=6
-                0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x99
-        };
+        const uint8_t tcp_resp[] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x0E, 0x00, 0x14, 0x0B,
+                                    0x0A, 0x06,    // resp_size=11, subreq_size=10 (9 data bytes), ref=6
+                                    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x99};
         struct mem_io_ctx io = {.rx = tcp_resp, .rx_len = sizeof(tcp_resp), .rx_pos = 0, .tx_len = 0};
         nmbs_platform_conf pconf;
         nmbs_platform_conf_create(&pconf);
@@ -1761,11 +1759,8 @@ void test_security_regressions(void) {
     should("reject out-of-range object_id and safely truncate long strings in Read Device Identification");
     {
         // Bad object_id = 0xFF for basic read
-        const uint8_t bad_id_resp[] = {
-                0x00, 0x01, 0x00, 0x00, 0x00, 0x0B, 0x00,
-                0x2B, 0x0E, 0x01, 0x01, 0x00, 0x00, 0x01,
-                0xFF, 0x01, 0x41
-        };
+        const uint8_t bad_id_resp[] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x0B, 0x00, 0x2B, 0x0E,
+                                       0x01, 0x01, 0x00, 0x00, 0x01, 0xFF, 0x01, 0x41};
         struct mem_io_ctx io = {.rx = bad_id_resp, .rx_len = sizeof(bad_id_resp), .rx_pos = 0, .tx_len = 0};
         nmbs_platform_conf pconf;
         nmbs_platform_conf_create(&pconf);
@@ -1781,11 +1776,8 @@ void test_security_regressions(void) {
         expect(nmbs_read_device_identification_basic(&cli, b0, b1, b2, sizeof(b0)) == NMBS_ERROR_INVALID_RESPONSE);
 
         // Long string (20 bytes) into 8-byte buffer
-        uint8_t long_str_resp[7 + 7 + 2 + 20] = {
-                0x00, 0x02, 0x00, 0x00, 0x00, 30, 0x00,
-                0x2B, 0x0E, 0x04, 0x81, 0x00, 0x00, 0x01,
-                0x00, 20
-        };
+        uint8_t long_str_resp[7 + 7 + 2 + 20] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x1E, 0x00, 0x2B,
+                                                 0x0E, 0x04, 0x81, 0x00, 0x00, 0x01, 0x00, 0x14};
         memset(long_str_resp + 16, 'A', 20);
         io.rx = long_str_resp;
         io.rx_len = sizeof(long_str_resp);
@@ -1798,11 +1790,9 @@ void test_security_regressions(void) {
     should("stop extended Read Device Identification with NMBS_ERROR_INVALID_ARGUMENT when ids[] is full");
     {
         uint8_t resp1[7 + 7 + 3 * 2] = {
-                0x00, 0x01, 0x00, 0x00, 0x00, 14, 0x00,
+                0x00, 0x01, 0x00, 0x00, 0x00, 0x0E, 0x00,
                 0x2B, 0x0E, 0x03, 0x01, 0xFF, 0x90, 0x02,    // 2 objects, more_follows=0xFF, next=0x90
-                0x80, 0x01, 'A',
-                0x81, 0x01, 'B'
-        };
+                0x80, 0x01, 0x41, 0x81, 0x01, 0x42};
         struct mem_io_ctx io = {.rx = resp1, .rx_len = sizeof(resp1), .rx_pos = 0, .tx_len = 0};
         nmbs_platform_conf pconf;
         nmbs_platform_conf_create(&pconf);

@@ -2244,7 +2244,7 @@ nmbs_error nmbs_write_file_record(nmbs_t* nmbs, uint16_t file_number, uint16_t r
     put_req_header(nmbs, 8 + data_size);
 
     put_1(nmbs, (uint8_t) (7 + data_size));    // add Byte Count
-    put_1(nmbs, 6);                // add Reference Type const
+    put_1(nmbs, 6);                            // add Reference Type const
     put_2(nmbs, file_number);
     put_2(nmbs, record_number);
     put_2(nmbs, count);

@@ -47,7 +47,7 @@
  * Optionally include a user config to configure nanoMODBUS.
  */
 #ifdef NMBS_USER_CONFIG
- #include "nanomodbus_conf.h"
+#include "nanomodbus_conf.h"
 #endif
 
 #ifdef __cplusplus
