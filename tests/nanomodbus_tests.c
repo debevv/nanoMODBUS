@@ -1114,7 +1114,7 @@ void test_fc20(nmbs_transport transport) {
 
     should("return NMBS_EXCEPTION_ILLEGAL_DATA_VALUE when multiple sub-requests exceed max PDU response size");
     {
-        uint8_t pdu_data[1 + 14] = {14, 0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7C,
+        uint8_t pdu_data[1 + 14] = {0x0E, 0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7C,
                                     0x06, 0x00, 0x04, 0x00, 0x00, 0x00, 0x7C};
         check(nmbs_send_raw_pdu(&CLIENT, 20, pdu_data, sizeof(pdu_data)));
         expect(nmbs_receive_raw_pdu_response(&CLIENT, NULL, 2) == NMBS_EXCEPTION_ILLEGAL_DATA_VALUE);

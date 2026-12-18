@@ -125,7 +125,8 @@ typedef uint8_t nmbs_bitfield_256[32];
 /**
  * Write value v to the nmbs_bitfield bf at position b
  */
-#define nmbs_bitfield_write(bf, b, v) ((bf)[(b) >> 3] = ((bf)[(b) >> 3] & ~(1 << ((b) & 7))) | ((v) << ((b) & 7)))
+#define nmbs_bitfield_write(bf, b, v)                                                                                  \
+    ((bf)[(b) >> 3] = ((bf)[(b) >> 3] & ~(1 << ((b) & (8 - 1)))) | ((v) << ((b) & (8 - 1))))
 /**
  * Reset (zero) the whole bitfield
  */
