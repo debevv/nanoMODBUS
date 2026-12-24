@@ -755,7 +755,7 @@ nmbs_error recv_read_file_record_res(nmbs_t* nmbs, uint16_t* registers, uint16_t
         return NMBS_ERROR_INVALID_RESPONSE;
 
     const uint8_t subreq_data_size = (uint8_t) (subreq_size - 1);
-    uint16_t* subreq_record_data = (uint16_t*) get_n(nmbs, subreq_data_size);
+    const uint8_t* subreq_record_data = get_n(nmbs, subreq_data_size);
 
     err = recv_msg_footer(nmbs);
     if (err != NMBS_ERROR_NONE)
@@ -768,8 +768,8 @@ nmbs_error recv_read_file_record_res(nmbs_t* nmbs, uint16_t* registers, uint16_t
         if (subreq_data_size != count * 2)
             return NMBS_ERROR_INVALID_RESPONSE;
 
-        swap_regs(subreq_record_data, count);
         memcpy(registers, subreq_record_data, subreq_data_size);
+        swap_regs(registers, count);
     }
 
     return NMBS_ERROR_NONE;
