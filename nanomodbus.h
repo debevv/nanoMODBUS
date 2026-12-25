@@ -84,7 +84,7 @@ typedef enum nmbs_error {
  * Return whether the nmbs_error is a modbus exception
  * @e nmbs_error to check
  */
-#define nmbs_error_is_exception(e) ((e) > 0 && (e) < 5)
+#define nmbs_error_is_exception(e) (((e) > 0 && (e) < 5) || (e) == 6)
 
 #ifndef NMBS_BITFIELD_MAX
 #define NMBS_BITFIELD_MAX 2000
