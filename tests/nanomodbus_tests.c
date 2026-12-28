@@ -1234,6 +1234,28 @@ void test_fc21(nmbs_transport transport) {
     stop_client_and_server();
 }
 
+static uint16_t fc23_registers[8];
+
+static nmbs_error fc23_read_registers(uint16_t address, uint16_t quantity, uint16_t* registers_out, uint8_t unit_id,
+                                      void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    if (address + quantity > 8)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+    memcpy(registers_out, &fc23_registers[address], quantity * sizeof(uint16_t));
+    return NMBS_ERROR_NONE;
+}
+
+static nmbs_error fc23_write_registers(uint16_t address, uint16_t quantity, const uint16_t* registers, uint8_t unit_id,
+                                       void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    if (address + quantity > 8)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+    memcpy(&fc23_registers[address], registers, quantity * sizeof(uint16_t));
+    return NMBS_ERROR_NONE;
+}
+
 void test_fc23(nmbs_transport transport) {
     uint16_t registers[125];
     uint16_t registers_write[125];
@@ -1298,6 +1320,27 @@ void test_fc23(nmbs_transport transport) {
         should("receive no response when sending to broadcast address");
         expect(nmbs_read_write_registers(&CLIENT, 2, 2, registers, 2, 2, registers_write) == NMBS_ERROR_TIMEOUT);
     }
+    stop_client_and_server();
+
+    nmbs_callbacks_create(&callbacks);
+    callbacks.read_holding_registers = fc23_read_registers;
+    callbacks.write_multiple_registers = fc23_write_registers;
+    start_client_and_server(transport, &callbacks);
+
+    should("write no registers when the server handler rejects the read address range");
+    memset(fc23_registers, 0, sizeof(fc23_registers));
+    registers_write[0] = 0x1111;
+    registers_write[1] = 0x2222;
+    expect(nmbs_read_write_registers(&CLIENT, 100, 1, registers, 0, 2, registers_write) ==
+           NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
+    expect(fc23_registers[0] == 0);
+    expect(fc23_registers[1] == 0);
+
+    should("read the values written by the same request when the ranges overlap");
+    check(nmbs_read_write_registers(&CLIENT, 0, 2, registers, 0, 2, registers_write));
+    expect(registers[0] == 0x1111);
+    expect(registers[1] == 0x2222);
+
     stop_client_and_server();
 }
 
