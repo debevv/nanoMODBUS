@@ -1234,6 +1234,40 @@ void test_fc21(nmbs_transport transport) {
     stop_client_and_server();
 }
 
+static uint16_t fc23_registers[8];
+static int fc23_read_calls;
+static int fc23_validate_calls;
+
+static nmbs_error fc23_read_registers(uint16_t address, uint16_t quantity, uint16_t* registers_out, uint8_t unit_id,
+                                      void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    fc23_read_calls++;
+    if (address + quantity > 8)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+    memcpy(registers_out, &fc23_registers[address], quantity * sizeof(uint16_t));
+    return NMBS_ERROR_NONE;
+}
+
+static nmbs_error fc23_write_registers(uint16_t address, uint16_t quantity, const uint16_t* registers, uint8_t unit_id,
+                                       void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    if (address + quantity > 8)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+    memcpy(&fc23_registers[address], registers, quantity * sizeof(uint16_t));
+    return NMBS_ERROR_NONE;
+}
+
+static nmbs_error fc23_validate_registers(uint16_t address, uint16_t quantity, uint8_t unit_id, void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    fc23_validate_calls++;
+    if (address + quantity > 8)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+    return NMBS_ERROR_NONE;
+}
+
 void test_fc23(nmbs_transport transport) {
     uint16_t registers[125];
     uint16_t registers_write[125];
@@ -1298,6 +1332,63 @@ void test_fc23(nmbs_transport transport) {
         should("receive no response when sending to broadcast address");
         expect(nmbs_read_write_registers(&CLIENT, 2, 2, registers, 2, 2, registers_write) == NMBS_ERROR_TIMEOUT);
     }
+    stop_client_and_server();
+
+    // validate callback present
+    nmbs_callbacks_create(&callbacks);
+    callbacks.read_holding_registers = fc23_read_registers;
+    callbacks.write_multiple_registers = fc23_write_registers;
+    callbacks.validate_holding_registers = fc23_validate_registers;
+    start_client_and_server(transport, &callbacks);
+
+    should("validate callback rejects an invalid read range without writing or reading");
+    fc23_read_calls = 0;
+    fc23_validate_calls = 0;
+    memset(fc23_registers, 0, sizeof(fc23_registers));
+    registers_write[0] = 0x1111;
+    registers_write[1] = 0x2222;
+    expect(nmbs_read_write_registers(&CLIENT, 100, 1, registers, 0, 2, registers_write) ==
+           NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
+    expect(fc23_registers[0] == 0);
+    expect(fc23_registers[1] == 0);
+    expect(fc23_validate_calls == 1);
+    expect(fc23_read_calls == 0);
+
+    should("validate callback allows a valid request and reads once for overlapping ranges");
+    fc23_read_calls = 0;
+    fc23_validate_calls = 0;
+    check(nmbs_read_write_registers(&CLIENT, 0, 2, registers, 0, 2, registers_write));
+    expect(registers[0] == 0x1111);
+    expect(registers[1] == 0x2222);
+    expect(fc23_validate_calls == 1);
+    expect(fc23_read_calls == 1);
+
+    stop_client_and_server();
+
+    // validate callback NULL -> fallback to pre-read
+    nmbs_callbacks_create(&callbacks);
+    callbacks.read_holding_registers = fc23_read_registers;
+    callbacks.write_multiple_registers = fc23_write_registers;
+    start_client_and_server(transport, &callbacks);
+
+    should("fall back to a pre-read when validate callback is NULL and the read range is invalid");
+    fc23_read_calls = 0;
+    memset(fc23_registers, 0, sizeof(fc23_registers));
+    registers_write[0] = 0x1111;
+    registers_write[1] = 0x2222;
+    expect(nmbs_read_write_registers(&CLIENT, 100, 1, registers, 0, 2, registers_write) ==
+           NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
+    expect(fc23_registers[0] == 0);
+    expect(fc23_registers[1] == 0);
+    expect(fc23_read_calls == 1);
+
+    should("fallback pre-read runs the read callback twice on a valid request");
+    fc23_read_calls = 0;
+    check(nmbs_read_write_registers(&CLIENT, 0, 2, registers, 0, 2, registers_write));
+    expect(registers[0] == 0x1111);
+    expect(registers[1] == 0x2222);
+    expect(fc23_read_calls == 2);
+
     stop_client_and_server();
 }
 

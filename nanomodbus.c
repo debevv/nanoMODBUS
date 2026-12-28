@@ -1654,6 +1654,29 @@ static nmbs_error handle_read_write_registers(nmbs_t* nmbs) {
         if (!nmbs->callbacks.write_multiple_registers || !nmbs->callbacks.read_holding_registers)
             return send_exception_msg(nmbs, NMBS_EXCEPTION_ILLEGAL_FUNCTION);
 
+#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
+        uint16_t regs[125];
+#else
+        uint16_t regs[read_quantity];
+#endif
+
+        if (!nmbs->msg.broadcast) {
+            if (nmbs->callbacks.validate_holding_registers) {
+                err = nmbs->callbacks.validate_holding_registers(read_address, read_quantity, nmbs->msg.unit_id,
+                                                                 nmbs->callbacks.arg);
+            }
+            else {
+                err = nmbs->callbacks.read_holding_registers(read_address, read_quantity, regs, nmbs->msg.unit_id,
+                                                             nmbs->callbacks.arg);
+            }
+
+            if (err != NMBS_ERROR_NONE) {
+                if (nmbs_error_is_exception(err))
+                    return send_exception_msg(nmbs, err);
+                return send_exception_msg(nmbs, NMBS_EXCEPTION_SERVER_DEVICE_FAILURE);
+            }
+        }
+
         err = nmbs->callbacks.write_multiple_registers(write_address, write_quantity, registers, nmbs->msg.unit_id,
                                                        nmbs->callbacks.arg);
         if (err != NMBS_ERROR_NONE) {
@@ -1664,13 +1687,10 @@ static nmbs_error handle_read_write_registers(nmbs_t* nmbs) {
         }
 
         if (!nmbs->msg.broadcast) {
-#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
-            uint16_t regs[125];
-#else
-            uint16_t regs[read_quantity];
-#endif
+
             err = nmbs->callbacks.read_holding_registers(read_address, read_quantity, regs, nmbs->msg.unit_id,
                                                          nmbs->callbacks.arg);
+
             if (err != NMBS_ERROR_NONE) {
                 if (nmbs_error_is_exception(err))
                     return send_exception_msg(nmbs, err);

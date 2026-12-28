@@ -227,6 +227,23 @@ typedef struct nmbs_callbacks {
                                            uint8_t unit_id, void* arg);
 #endif
 
+#if !defined(NMBS_SERVER_READ_HOLDING_REGISTERS_DISABLED) || !defined(NMBS_SERVER_READ_WRITE_REGISTERS_DISABLED)
+    /**
+     * Optional FC 23  read range validation callback.
+     *
+     * Called before the write is performed to check that the read range is valid. Return a Modbus
+     * exception (NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS) to reject the request without modifying
+     * any registers.
+     *
+     * If NULL, nanoMODBUS falls back to calling read_holding_registers once and discarding the
+     * returned data, which invokes the read callback twice per FC 23 request. Broadcasts skip
+     * validation, since they are not read and no exception can be returned.
+     *
+     * This callback should apply the same range checks as read_holding_registers.
+     */
+    nmbs_error (*validate_holding_registers)(uint16_t address, uint16_t quantity, uint8_t unit_id, void* arg);
+#endif
+
 #ifndef NMBS_SERVER_READ_FILE_RECORD_DISABLED
     nmbs_error (*read_file_record)(uint16_t file_number, uint16_t record_number, uint16_t* registers, uint16_t count,
                                    uint8_t unit_id, void* arg);
